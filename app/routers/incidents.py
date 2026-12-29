@@ -22,7 +22,7 @@ def create_incident(payload: IncidentCreate, db: sqlite3.Connection = Depends(ge
     row = db.execute(
         "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id =?",
         (cursor.lastrowid,),
-    ).fetchall()
+    ).fetchone()
     return dict(row)        
     
 
