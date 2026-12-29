@@ -46,3 +46,66 @@ def list_incidents(
     query += " ORDER BY id"
     rows = db.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+@router.patch("/{incident_id}/acknowledge", response_model=IncidentResponse)
+def acknowledge_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
+    row = db.execute(
+        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id = ?",
+        (incident_id,),
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Incident not found",
+        )
+
+    if row["status"] != "open":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot acknowledge incident with status '{row['status']}'",
+        )
+
+    with db:
+        db.execute(
+            "UPDATE incidents SET status = 'acknowledged' WHERE id = ?",
+            (incident_id,),
+        )
+
+    updated = db.execute(
+        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id = ?",
+        (incident_id,),
+    ).fetchone()
+    return dict(updated)
+
+
+@router.patch("/{incident_id}/resolve", response_model=IncidentResponse)
+def resolve_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
+    row = db.execute(
+        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id =?",
+        (incident_id,),
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Incident not found",
+        )
+
+    if row["status"] == "resolved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Incident is already resolved",
+        )
+    with db:
+        db.execute(
+            "UPDATE incidents SET status = 'resolved' , resolved_at = datetime('now') WHERE id = ?",
+            (incident_id,),
+        )
+    updated = db.execute(
+        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id =?",
+        (incident_id,),
+    ).fetchone()
+    return dict(updated)    
+
+        
