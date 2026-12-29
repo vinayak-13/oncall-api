@@ -49,27 +49,25 @@ def list_incidents(
 
 @router.patch("/{incident_id}/acknowledge", response_model=IncidentResponse)
 def acknowledge_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
-    row = db.execute(
-        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id = ?",
-        (incident_id,),
-    ).fetchone()
-
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Incident not found",
+    with db:
+        cursor = db.execute(
+            "UPDATE incidents SET status = 'acknowledged' WHERE id = ? AND status = 'open'",
+            (incident_id,),
         )
 
-    if row["status"] != "open":
+    if cursor.rowcount == 0:
+        existing = db.execute(
+            "SELECT status FROM incidents WHERE id = ?",
+            (incident_id,),
+        ).fetchone()
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Incident not found",
+            )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot acknowledge incident with status '{row['status']}'",
-        )
-
-    with db:
-        db.execute(
-            "UPDATE incidents SET status = 'acknowledged' WHERE id = ?",
-            (incident_id,),
+            detail=f"Cannot acknowledge incident with status '{existing['status']}'",
         )
 
     updated = db.execute(
@@ -81,29 +79,29 @@ def acknowledge_incident(incident_id: int, db: sqlite3.Connection = Depends(get_
 
 @router.patch("/{incident_id}/resolve", response_model=IncidentResponse)
 def resolve_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
-    row = db.execute(
-        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id =?",
-        (incident_id,),
-    ).fetchone()
-
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Incident not found",
-        )
-
-    if row["status"] == "resolved":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Incident is already resolved",
-        )
     with db:
-        db.execute(
-            "UPDATE incidents SET status = 'resolved' , resolved_at = datetime('now') WHERE id = ?",
+        cursor = db.execute(
+            "UPDATE incidents SET status = 'resolved', resolved_at = datetime('now') WHERE id = ? AND status != 'resolved'",
             (incident_id,),
         )
+
+    if cursor.rowcount == 0:
+        existing = db.execute(
+            "SELECT status FROM incidents WHERE id = ?",
+            (incident_id,),
+        ).fetchone()
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Incident not found",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Incident is already resolved",
+        )
+
     updated = db.execute(
-        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id =?",
+        "SELECT id, service_id, title, severity, status, created_at, resolved_at FROM incidents WHERE id = ?",
         (incident_id,),
     ).fetchone()
     return dict(updated)    
